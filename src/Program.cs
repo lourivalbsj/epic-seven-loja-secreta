@@ -61,7 +61,9 @@ namespace EpicSevenLojaSecreta
     public class ModalSearchResult
     {
         public OcrLineInfo Button;
+        public OcrLineInfo CancelButton;
         public List<string> DebugTexts;
+        public List<string> FullModalNorms;
     }
 
     public class StopAutomationException : Exception
@@ -433,8 +435,10 @@ namespace EpicSevenLojaSecreta
             int mXMax = (int)(win.Width * 0.82);
             int mYMin = (int)(win.Height * 0.40);
             int mYMax = (int)(win.Height * 0.92);
+            int fullYMin = (int)(win.Height * 0.12);
             int yTol = (int)(win.Height * 0.06);
             List<string> lastTexts = new List<string>();
+            List<string> lastFullNorms = new List<string>();
 
             while (elapsed <= maxWaitMs)
             {
@@ -448,6 +452,11 @@ namespace EpicSevenLojaSecreta
                         .Where(l => l.Cx >= mXMin && l.Cx <= mXMax && l.Cy >= mYMin && l.Cy <= mYMax)
                         .ToList();
                     lastTexts = modalArea.Select(l => l.Text).ToList();
+
+                    lastFullNorms = frame.Lines
+                        .Where(l => l.Cx >= mXMin && l.Cx <= mXMax && l.Cy >= fullYMin && l.Cy <= mYMax)
+                        .Select(l => l.Norm)
+                        .ToList();
 
                     var cancelBtn = modalArea
                         .Where(l => Regex.IsMatch(l.Norm, "cancelar"))
@@ -464,7 +473,13 @@ namespace EpicSevenLojaSecreta
                             .FirstOrDefault();
 
                         if (confirmBtn != null)
-                            return new ModalSearchResult { Button = confirmBtn, DebugTexts = lastTexts };
+                            return new ModalSearchResult
+                            {
+                                Button = confirmBtn,
+                                CancelButton = cancelBtn,
+                                DebugTexts = lastTexts,
+                                FullModalNorms = lastFullNorms
+                            };
                     }
                 }
 
@@ -473,7 +488,7 @@ namespace EpicSevenLojaSecreta
                 elapsed += interval;
             }
 
-            return new ModalSearchResult { Button = null, DebugTexts = lastTexts };
+            return new ModalSearchResult { Button = null, CancelButton = null, DebugTexts = lastTexts, FullModalNorms = lastFullNorms };
         }
 
         private bool WaitModalClose(WindowInfo win, int maxWaitMs, CancellationToken ct)
@@ -503,36 +518,85 @@ namespace EpicSevenLojaSecreta
             return false;
         }
 
+        private static string GetRowPriceDigits(List<OcrLineInfo> lines, WindowInfo win, int buyBtnCy)
+        {
+            int priceXMin = (int)(win.Width * 0.82);
+            int pLow = buyBtnCy - (int)(win.Height * 0.12);
+            int pHigh = buyBtnCy - (int)(win.Height * 0.025);
+
+            var priceLine = lines
+                .Where(o => o.Cx >= priceXMin && o.Cy >= pLow && o.Cy <= pHigh)
+                .OrderBy(o => Math.Abs((buyBtnCy - o.Cy) - (int)(win.Height * 0.072)))
+                .FirstOrDefault();
+
+            if (priceLine == null) return "";
+            return Regex.Replace(priceLine.Norm, "[^0-9]", "");
+        }
+
+        private static bool VerifyModalMatchesTarget(List<string> fullModalNorms, string targetType)
+        {
+            if (fullModalNorms == null || fullModalNorms.Count == 0) return false;
+            string joined = string.Join(" ", fullModalNorms);
+            string digitsOnly = Regex.Replace(joined, "[^0-9]", " ");
+
+            // Rejeita imediatamente se o popup indicar Equipamento ou Herói
+            if (Regex.IsMatch(joined, "\\b(equipamento|heroi|grau bom|grau raro|grau heroico|grau epico|conj\\.)\\b"))
+                return false;
+
+            if (targetType == "Covenant")
+            {
+                bool hasPrice = Regex.IsMatch(digitsOnly, "\\b184000\\b") || joined.Contains("184,000") || joined.Contains("184.000");
+                bool hasName = Regex.IsMatch(joined, "marca.?pagin.*alianc|pagin.*alianc|da alianca");
+                return hasPrice || hasName;
+            }
+            else
+            {
+                bool hasPrice = Regex.IsMatch(digitsOnly, "\\b280000\\b") || joined.Contains("280,000") || joined.Contains("280.000");
+                bool hasName = Regex.IsMatch(joined, "medalh.*m[i1l]st|medalhas? m[i1l]st[i1l]c");
+                return hasPrice || hasName;
+            }
+        }
+
         private static TargetMatch FindTargetInFrame(FrameData frame, WindowInfo win, bool buyCovenant, bool buyMystic)
         {
             var lines = frame.Lines;
-            int nameXMin = (int)(win.Width * 0.46);
-            int nameXMax = (int)(win.Width * 0.85);
+            // Todos os nomes reais da lista começam em X1 ~54% (693px em 1280);
+            // exigir X1 >= 51% e Cx >= 55% elimina 100% os banners/toasts centralizados no topo!
+            int nameX1Min = (int)(win.Width * 0.51);
+            int nameCxMin = (int)(win.Width * 0.55);
+            int nameXMax  = (int)(win.Width * 0.85);
             int priceXMin = (int)(win.Width * 0.82);
-            int btnXMin = (int)(win.Width * 0.82);
-            int btnMinY = (int)(win.Height * 0.16);
-            int btnMaxY = (int)(win.Height * 0.985);
+            int btnXMin   = (int)(win.Width * 0.82);
+            int btnMinY   = (int)(win.Height * 0.16);
+            int btnMaxY   = (int)(win.Height * 0.985);
 
-            // 1) Detecção por NOME
+            // 1) Detecção por NOME + CONFIRMAÇÃO OBRIGATÓRIA DO PREÇO EXATO NA MESMA LINHA (184,000 / 280,000)
             foreach (var ln in lines)
             {
-                if (ln.Cx < nameXMin || ln.Cx > nameXMax) continue;
+                if (ln.X1 < nameX1Min || ln.Cx < nameCxMin || ln.Cx > nameXMax) continue;
                 if (ln.Cy < (int)(win.Height * 0.13) || ln.Cy > (int)(win.Height * 0.96)) continue;
 
                 string targetType = null;
+                string expectedPrice = null;
                 if (buyCovenant && (Regex.IsMatch(ln.Norm, "marca.?pagin.*alianc") || Regex.IsMatch(ln.Norm, "pagin.*alianc") || Regex.IsMatch(ln.Norm, "da alianca")))
+                {
                     targetType = "Covenant";
+                    expectedPrice = "184000";
+                }
                 else if (buyMystic && (Regex.IsMatch(ln.Norm, "medalh") || Regex.IsMatch(ln.Norm, "m[i1l]st[i1l]c")))
+                {
                     targetType = "Mystic";
+                    expectedPrice = "280000";
+                }
                 else
                     continue;
 
                 int catLow = ln.Cy - (int)(win.Height * 0.08);
                 int catHigh = ln.Cy + (int)(win.Height * 0.03);
                 bool isGearOrHero = lines.Any(o =>
-                    o.Cx >= nameXMin && o.Cx <= nameXMax &&
+                    o.X1 >= nameX1Min && o.Cx <= nameXMax &&
                     o.Cy >= catLow && o.Cy <= catHigh &&
-                    Regex.IsMatch(o.Norm, "^(equipamento|heroi)$"));
+                    Regex.IsMatch(o.Norm, "^(equipamento|heroi|moeda)$"));
                 if (isGearOrHero) continue;
 
                 int yLow = ln.Cy - (int)(win.Height * 0.04);
@@ -543,24 +607,30 @@ namespace EpicSevenLojaSecreta
                     o.Cy >= btnMinY && o.Cy <= btnMaxY &&
                     Regex.IsMatch(o.Norm, "comprar"));
 
+                if (buyBtn == null) continue;
+
+                // CRÍTICO: valida que o preço acima DESTE botão Comprar é exatamente 184000 ou 280000!
+                string rowPrice = GetRowPriceDigits(lines, win, buyBtn.Cy);
+                if (rowPrice != expectedPrice) continue;
+
                 bool soldMarker = lines.Any(o =>
                     o.Cx >= (btnXMin - 90) && o.Cy >= yLow && o.Cy <= yHigh &&
                     Regex.IsMatch(o.Norm, "esgotado|comprado|0/1"));
 
-                if (buyBtn != null && !soldMarker && IsButtonAvailable(frame.Bitmap, buyBtn.Cx, buyBtn.Cy))
+                if (!soldMarker && IsButtonAvailable(frame.Bitmap, buyBtn.Cx, buyBtn.Cy))
                 {
                     return new TargetMatch
                     {
                         Type = targetType,
                         Name = ln.Text,
-                        Via = "Nome",
+                        Via = "Nome+Preço",
                         BtnX = buyBtn.Cx,
                         BtnY = buyBtn.Cy
                     };
                 }
             }
 
-            // 2) Backup por PREÇO EXCLUSIVO (184,000 / 280,000)
+            // 2) Backup estrito por PREÇO EXCLUSIVO (184,000 / 280,000) + categoria não-Equipamento/Herói
             foreach (var ln in lines)
             {
                 if (ln.Cx < priceXMin) continue;
@@ -584,10 +654,16 @@ namespace EpicSevenLojaSecreta
                 int rowLow = ln.Cy - (int)(win.Height * 0.03);
                 int rowHigh = ln.Cy + (int)(win.Height * 0.10);
                 bool isGearOrHero = lines.Any(o =>
-                    o.Cx >= nameXMin && o.Cx <= nameXMax &&
+                    o.X1 >= nameX1Min && o.Cx <= nameXMax &&
                     o.Cy >= rowLow && o.Cy <= rowHigh &&
-                    Regex.IsMatch(o.Norm, "^(equipamento|heroi)$"));
+                    Regex.IsMatch(o.Norm, "^(equipamento|heroi|moeda)$"));
                 if (isGearOrHero) continue;
+
+                bool hasEvocacao = lines.Any(o =>
+                    o.X1 >= nameX1Min && o.Cx <= nameXMax &&
+                    o.Cy >= rowLow && o.Cy <= rowHigh &&
+                    Regex.IsMatch(o.Norm, "evocac"));
+                if (!hasEvocacao) continue;
 
                 int btnLow = ln.Cy + (int)(win.Height * 0.025);
                 int btnHigh = ln.Cy + (int)(win.Height * 0.13);
@@ -607,7 +683,7 @@ namespace EpicSevenLojaSecreta
                     {
                         Type = targetType,
                         Name = label,
-                        Via = "Preço",
+                        Via = "Evocação+Preço",
                         BtnX = buyBtn.Cx,
                         BtnY = buyBtn.Cy
                     };
@@ -639,7 +715,6 @@ namespace EpicSevenLojaSecreta
                 ModalSearchResult res = WaitForModalButton(win, "(comprar|confirmar)", 1800, ct);
                 if (res.Button == null)
                 {
-                    // Se 1 clique falhou por animação/lag do jogo, recheca se o botão ainda está ativo e tenta 1 única vez
                     TargetMatch retryTarget;
                     using (FrameData retryFrame = CaptureAndOcr(win, ct))
                         retryTarget = FindTargetInFrame(retryFrame, win, buyCovenant, buyMystic);
@@ -660,6 +735,19 @@ namespace EpicSevenLojaSecreta
                         string.Format("Popup de compra não abriu em ({0},{1}) (OCR centro: '{2}').", target.BtnX, target.BtnY, seen), false);
                 }
 
+                // DUPLA CHECAGEM DE SEGURANÇA: valida o conteúdo do popup ANTES de confirmar a compra!
+                if (!VerifyModalMatchesTarget(res.FullModalNorms, target.Type))
+                {
+                    _log("ALERTA: popup NÃO corresponde a Marca-páginas/Medalhas Místicas! Cancelando compra...", "warn");
+                    if (res.CancelButton != null)
+                    {
+                        ClickClient(win, res.CancelButton.Cx, res.CancelButton.Cy);
+                        WaitModalClose(win, 2000, ct);
+                    }
+                    boughtYs.Add(target.BtnY);
+                    continue;
+                }
+
                 ClickClient(win, res.Button.Cx, res.Button.Cy);
                 WaitInterruptible(600, win.Hwnd, ct);
 
@@ -667,7 +755,8 @@ namespace EpicSevenLojaSecreta
                 if (!closed)
                     throw new StopAutomationException("O popup de compra não fechou após confirmar. Encerrando com segurança.", false);
 
-                WaitInterruptible(650, win.Hwnd, ct);
+                // Aguarda a notificação flutuante de compra desaparecer antes de reescanear
+                WaitInterruptible(1100, win.Hwnd, ct);
                 boughtYs.Add(target.BtnY);
 
                 if (target.Type == "Covenant")

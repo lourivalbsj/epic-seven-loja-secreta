@@ -537,24 +537,16 @@ namespace EpicSevenLojaSecreta
         {
             if (fullModalNorms == null || fullModalNorms.Count == 0) return false;
             string joined = string.Join(" ", fullModalNorms);
-            string digitsOnly = Regex.Replace(joined, "[^0-9]", " ");
 
-            // Rejeita imediatamente se o popup indicar Equipamento ou Herói
-            if (Regex.IsMatch(joined, "\\b(equipamento|heroi|grau bom|grau raro|grau heroico|grau epico|conj\\.)\\b"))
+            // Rejeita imediatamente qualquer indicação de Equipamento, Herói ou atributos de gear
+            if (Regex.IsMatch(joined, "\\b(equipamento|heroi|grau|conj\\.|velocidade|ataque|defesa|vida|critico|eficacia|resistencia|nivel|nv\\.)\\b"))
                 return false;
 
+            // NUNCA confia apenas no preço (equipamentos podem custar 280,000!): exige o NOME do item no popup!
             if (targetType == "Covenant")
-            {
-                bool hasPrice = Regex.IsMatch(digitsOnly, "\\b184000\\b") || joined.Contains("184,000") || joined.Contains("184.000");
-                bool hasName = Regex.IsMatch(joined, "marca.?pagin.*alianc|pagin.*alianc|da alianca");
-                return hasPrice || hasName;
-            }
+                return Regex.IsMatch(joined, "(marca.?pagin|pagin).*alianc") || Regex.IsMatch(joined, "da alianca");
             else
-            {
-                bool hasPrice = Regex.IsMatch(digitsOnly, "\\b280000\\b") || joined.Contains("280,000") || joined.Contains("280.000");
-                bool hasName = Regex.IsMatch(joined, "medalh.*m[i1l]st|medalhas? m[i1l]st[i1l]c");
-                return hasPrice || hasName;
-            }
+                return Regex.IsMatch(joined, "medalh.*m[i1l]st") || Regex.IsMatch(joined, "medalhas? m[i1l]st");
         }
 
         private static TargetMatch FindTargetInFrame(FrameData frame, WindowInfo win, bool buyCovenant, bool buyMystic)
@@ -570,7 +562,7 @@ namespace EpicSevenLojaSecreta
             int btnMinY   = (int)(win.Height * 0.16);
             int btnMaxY   = (int)(win.Height * 0.985);
 
-            // 1) Detecção por NOME + CONFIRMAÇÃO OBRIGATÓRIA DO PREÇO EXATO NA MESMA LINHA (184,000 / 280,000)
+            // 1) Detecção principal: NOME EXATO + PREÇO EXATO (184,000 / 280,000) + NÃO Equipamento/Herói/Moeda
             foreach (var ln in lines)
             {
                 if (ln.X1 < nameX1Min || ln.Cx < nameCxMin || ln.Cx > nameXMax) continue;
@@ -583,7 +575,7 @@ namespace EpicSevenLojaSecreta
                     targetType = "Covenant";
                     expectedPrice = "184000";
                 }
-                else if (buyMystic && (Regex.IsMatch(ln.Norm, "medalh") || Regex.IsMatch(ln.Norm, "m[i1l]st[i1l]c")))
+                else if (buyMystic && Regex.IsMatch(ln.Norm, "medalh.*m[i1l]st"))
                 {
                     targetType = "Mystic";
                     expectedPrice = "280000";
@@ -596,7 +588,7 @@ namespace EpicSevenLojaSecreta
                 bool isGearOrHero = lines.Any(o =>
                     o.X1 >= nameX1Min && o.Cx <= nameXMax &&
                     o.Cy >= catLow && o.Cy <= catHigh &&
-                    Regex.IsMatch(o.Norm, "^(equipamento|heroi|moeda)$"));
+                    Regex.IsMatch(o.Norm, "(equipamento|heroi|moeda)"));
                 if (isGearOrHero) continue;
 
                 int yLow = ln.Cy - (int)(win.Height * 0.04);
@@ -609,7 +601,7 @@ namespace EpicSevenLojaSecreta
 
                 if (buyBtn == null) continue;
 
-                // CRÍTICO: valida que o preço acima DESTE botão Comprar é exatamente 184000 ou 280000!
+                // Exige que o preço acima DESTE botão seja exatamente 184000 ou 280000
                 string rowPrice = GetRowPriceDigits(lines, win, buyBtn.Cy);
                 if (rowPrice != expectedPrice) continue;
 
@@ -630,7 +622,8 @@ namespace EpicSevenLojaSecreta
                 }
             }
 
-            // 2) Backup estrito por PREÇO EXCLUSIVO (184,000 / 280,000) + categoria não-Equipamento/Herói
+            // 2) Backup estrito: exige CATEGORIA "Evocação" + PREÇO EXATO (184,000 / 280,000)
+            //    (equipamentos NUNCA têm categoria "Evocação"!)
             foreach (var ln in lines)
             {
                 if (ln.Cx < priceXMin) continue;
@@ -651,18 +644,20 @@ namespace EpicSevenLojaSecreta
                 }
                 else continue;
 
-                int rowLow = ln.Cy - (int)(win.Height * 0.03);
-                int rowHigh = ln.Cy + (int)(win.Height * 0.10);
+                int rowLow = ln.Cy - (int)(win.Height * 0.04);
+                int rowHigh = ln.Cy + (int)(win.Height * 0.08);
+
                 bool isGearOrHero = lines.Any(o =>
                     o.X1 >= nameX1Min && o.Cx <= nameXMax &&
                     o.Cy >= rowLow && o.Cy <= rowHigh &&
-                    Regex.IsMatch(o.Norm, "^(equipamento|heroi|moeda)$"));
+                    Regex.IsMatch(o.Norm, "(equipamento|heroi|moeda)"));
                 if (isGearOrHero) continue;
 
+                // OBRIGATÓRIO: a linha precisa ter o rótulo de categoria "Evocação"
                 bool hasEvocacao = lines.Any(o =>
                     o.X1 >= nameX1Min && o.Cx <= nameXMax &&
                     o.Cy >= rowLow && o.Cy <= rowHigh &&
-                    Regex.IsMatch(o.Norm, "evocac"));
+                    Regex.IsMatch(o.Norm, "^evoc"));
                 if (!hasEvocacao) continue;
 
                 int btnLow = ln.Cy + (int)(win.Height * 0.025);
@@ -738,7 +733,8 @@ namespace EpicSevenLojaSecreta
                 // DUPLA CHECAGEM DE SEGURANÇA: valida o conteúdo do popup ANTES de confirmar a compra!
                 if (!VerifyModalMatchesTarget(res.FullModalNorms, target.Type))
                 {
-                    _log("ALERTA: popup NÃO corresponde a Marca-páginas/Medalhas Místicas! Cancelando compra...", "warn");
+                    string modalSeen = string.Join(" | ", res.FullModalNorms);
+                    _log(string.Format("ALERTA: popup NÃO é alvo válido ('{0}') — cancelando compra!", modalSeen), "warn");
                     if (res.CancelButton != null)
                     {
                         ClickClient(win, res.CancelButton.Cx, res.CancelButton.Cy);

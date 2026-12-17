@@ -1,54 +1,58 @@
-# Epic Seven · Automação da Loja Secreta
+# Epic Seven · Secret Shop Automation
 
-Aplicativo desktop nativo para Windows (C# / WPF) feito para automatizar as renovações da **Loja Secreta** do **Epic Seven** (em português `pt-BR`), comprando automaticamente **Marca-páginas da Aliança** e **Medalhas Místicas**.
+> 🇺🇸 **English** | 🇧🇷 [Leia em Português (PT-BR)](README.pt-BR.md)
+
+A lightweight, native Windows desktop application (**C# / WPF**) that automates refreshing Garo's **Secret Shop** in **Epic Seven** (PC Client) and automatically purchases **Covenant Bookmarks** and **Mystic Medals** — with full support for both **English (`EN`)** and **Portuguese (`PT-BR`)** game clients.
 
 <p align="center">
-  <img src="assets/preview.png" alt="Prévia do Epic Seven Loja Secreta" width="440" />
+  <img src="assets/preview.png" alt="Epic Seven Secret Shop Automation Preview (EN)" width="440" />
 </p>
 
-## Recursos
+## Features
 
-- **Interface moderna (Dark UI)** em C# WPF — executável único, leve e sem dependências externas.
-- **OCR nativo do Windows (`pt-BR`) 100% em memória** — reconhece os itens e botões diretamente sem gravar arquivos temporários.
-- **Detecção dupla (Nome + Preço exclusivo):**
-  - **Marca-páginas da Aliança** (`184,000` Ouro)
-  - **Medalhas Místicas** (`280,000` Ouro)
-- **Diferenciação precisa de itens já comprados (`0/1` vs `1/1`)** por brilho e cor do botão `Comprar`.
-- **Escolha flexível de limite:** defina o limite em **Pedras Celestes**, use atalhos rápidos (`30`, `300`, `900`, `3000`) ou ative o **Modo contínuo**.
-- **Painel em tempo real:** contadores de renovações, Pedras Celestes gastas, compras realizadas, barra de progresso, registro colorido de atividade e botão de fixar no topo (`📌`).
-- **Proteções de segurança:**
-  - Verificação inicial de entrada; para imediatamente sem tentar novamente se detectar bloqueio do sistema/anti-cheat.
-  - Parada de emergência instantânea ao segurar **`ESC`** ou clicar fora da janela do jogo.
-  - Para automaticamente se detectar aviso de Ouro ou Pedras Celestes insuficientes.
+- **Bilingual UI (`PT` / `EN`) + Auto Game Language Detection:** switch the app interface between English and Portuguese with one click, and the engine automatically detects whether Epic Seven is running in English (`Secret Shop`) or Portuguese (`Loja Secreta`).
+- **Single Standalone `.exe` (Dark UI):** modern C# WPF desktop app with zero external dependencies or installers required.
+- **100% In-Memory Native Windows OCR:** uses Windows' built-in WinRT OCR (`en-US` / `pt-BR`) directly in memory — no temporary screenshot files written to disk.
+- **Strict Anti-Gear Safety Checks:**
+  - Never buys by price alone (since Level 55/70 gear can also cost `280,000` Gold).
+  - Requires **exact item name + exact price** (`184,000` for Covenant Bookmarks, `280,000` for Mystic Medals) or **Summon category + exact price**.
+  - Double-checks the confirmation popup text before clicking Buy and automatically clicks **Cancel** if any equipment/hero attributes appear.
+  - Accurately distinguishes active (`1/1`) vs. already-purchased (`0/1`) dimmed buttons by brightness and color ratio.
+- **Flexible Limits:** set any Skystone budget, use quick presets (`30`, `300`, `900`, `3000`), or run in **Continuous Mode** until stopped.
+- **Live Dashboard:** tracks Refreshes, Skystones spent, Covenant Bookmarks (`+5`), Mystic Medals (`+50`), progress bar, real-time color-coded log, and an **Always on Top (`📌`)** toggle.
+- **Built-in Safeguards:**
+  - Startup scroll check stops immediately with zero retries if input appears blocked (e.g., STOVE Shield).
+  - Instant emergency stop by holding **`ESC`** or clicking outside the game window.
+  - Automatically stops when Gold or Skystones run low.
 
 ## Download
 
-Baixe o executável pronto (`EpicSeven_LojaSecreta.exe`) na aba **[Releases](../../releases)** deste repositório.
+Download the ready-to-run executable (`EpicSeven_LojaSecreta.exe`) from the **[Releases](../../releases)** page.
 
-## Requisitos
+## Requirements
 
-- Windows 10 ou Windows 11 (64-bit)
-- Pacote de idioma / OCR **Português (Brasil) `pt-BR`** instalado no Windows
-- **Epic Seven** (cliente PC) configurado em **Português** e aberto na tela da **Loja Secreta**
+- Windows 10 or Windows 11 (64-bit)
+- Windows OCR language pack matching your game language (`English (United States)` or `Português (Brasil)`)
+- **Epic Seven** PC Client in **English** or **Portuguese**, open on the **Secret Shop** screen
 
-## Como usar
+## How to Use
 
-1. Abra o **Epic Seven** e entre na **Loja Secreta**.
-2. Execute `EpicSeven_LojaSecreta.exe` (o Windows solicitará permissão de Administrador para poder interagir com a janela elevada do jogo).
-3. Escolha o limite de Pedras Celestes (ou marque **Modo contínuo**) e os itens desejados.
-4. Clique em **▶ Iniciar Automação** e não mexa no mouse durante a execução.
-5. Para parar a qualquer momento, segure **`ESC`** ou clique fora da janela do jogo.
+1. Open **Epic Seven** and navigate to the **Secret Shop**.
+2. Run `EpicSeven_LojaSecreta.exe` (Windows will prompt for Administrator permission via UAC so the app can interact with the elevated game window).
+3. Choose your Skystone limit (or check **Continuous mode**) and select the items to buy.
+4. Click **▶ Start Automation** and avoid moving the mouse while it runs.
+5. To stop at any time, hold **`ESC`** or click outside the Epic Seven window.
 
-## Como compilar a partir do código-fonte
+## Building from Source
 
-Não é necessário instalar Visual Studio nem SDK externo — o compilador `csc.exe` do .NET Framework 4.x já vem no Windows:
+No Visual Studio or external SDK is required — Windows already includes the .NET Framework 4.x `csc.exe` compiler:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-O executável será gerado em `dist\EpicSeven_LojaSecreta.exe`.
+The compiled executable will be created at `dist\EpicSeven_LojaSecreta.exe`.
 
-## Aviso
+## Disclaimer
 
-Este projeto foi criado para fins educacionais e de conveniência pessoal. O uso de automações ou macros pode violar os Termos de Serviço do jogo — utilize por sua conta e risco.
+This project is provided for educational and personal convenience purposes only. Using automation tools or macros may violate the game's Terms of Service — use at your own risk.
